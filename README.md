@@ -3,43 +3,30 @@
 [![Latest Version on Packagist](https://img.shields.io/packagist/v/dept-of-scrapyard-robotics/vl6180x.svg)](https://packagist.org/packages/dept-of-scrapyard-robotics/vl6180x)
 [![License](https://img.shields.io/packagist/l/dept-of-scrapyard-robotics/vl6180x.svg)](LICENSE)
 
-Drive VL6180X time-of-flight range sensors from PHP over I2C, using the ScrapyardIO GPIO framework.
+Read ST's VL6180X time-of-flight range and ambient light sensor from PHP over I2C, using the ScrapyardIO GPIO framework.
 
-`dept-of-scrapyard-robotics/vl6180x` boots the sensor with ST's required and recommended settings, then measures distance in millimetres. It can wait for each measurement on the GPIO1 interrupt pin, or poll the chip when that pin isn't wired.
-
-```
-ext-posi / ext-ftdi            1:1 system and libftdi calls
-  → microscrap/*               libgpiod, i2c-dev, libmpsse in PHP
-    → microscrap/scrapyard-*   adapters: the `native` and `usb` drivers
-      → scrapyard-io/framework protocol managers, transports, the circuit catalog
-        → dept-of-scrapyard-robotics/vl6180x   ← this package
-```
+Describe the wiring in a config file, ask the circuit catalog for the sensor, and call `measure()` for millimetres and lux. Or `start()` it and have each result delivered through its GPIO1 pin to your handlers, or as mail on your event loop.
 
 ## Requirements
 
-- PHP 8.4 or newer
-- A Venusian 0.10 application with the `scrapyard-io/framework` 0.10 components (`gpio/i2c`, `gpio/digital`, `gpio/integrated-circuits`)
+- PHP 8.4, 8.5 or 8.6, thread-safe or not (8.4.27 or 8.5.12 at least, the framework's floor)
+- A Venusian 0.12 application with the `scrapyard-io/framework` 0.12 components (`gpio/i2c`, `gpio/integrated-circuits`, and `gpio/digital` for the GPIO1 and XSHUT pins)
 - An adapter for your hardware:
-  - `microscrap/scrapyard-usb` (driver `usb`) for FTDI MPSSE boards such as the FT232H, needs `ext-ftdi`
-  - `microscrap/scrapyard-linux` (driver `native`) for native `i2c-dev` and `libgpiod`, needs `ext-posi`
+  - `microscrap/scrapyard-linux` (driver `native`) for a Raspberry Pi or other Linux board
+  - `microscrap/scrapyard-ftdi` (driver `ftdi`) for FTDI boards such as the FT232H
 
 ## Installation
 
 ```bash
 composer require dept-of-scrapyard-robotics/vl6180x
-```
-
-The service provider is discovered automatically. It merges the package's wiring config under `circuits.vl6180x` and registers the sensor with the circuit catalog. To publish that config into your app, run:
-
-```bash
 php computer vendor:publish --tag=vl6180x-config
 ```
 
-That writes `config/circuits/vl6180x.php`, with `driver => 'none'` until you fill in your bench.
+The service provider is discovered automatically. It merges a wiring config under `circuits.vl6180x` and registers the sensor with the circuit catalog. Publishing writes `config/circuits/vl6180x.php`, with `driver => 'none'` until you fill in your bench.
 
 ## Quick start
 
-A VL6180X on an FT232H's I2C, XSHUT on GPIO0 (D4) and GPIO1 on GPIO1 (D5):
+A VL6180X on a Raspberry Pi's I2C bus 1, GPIO1 on GPIO 20 and XSHUT on GPIO 21. The published file lists every setting; these are the ones you have to fill in, and the two pins are optional:
 
 ```php
 // config/circuits/vl6180x.php
@@ -47,219 +34,142 @@ return [
     'default_config' => 'i2c',
     'configs' => [
         'i2c' => [
-            'driver' => 'usb',
-            'device' => 'ft232h',
-            'slave' => 0x29,
-            'xshut' => ['enabled' => true, 'driver' => 'usb', 'device' => 'ft232h', 'pin' => 0],
-            'gpio1' => ['enabled' => true, 'driver' => 'usb', 'device' => 'ft232h', 'pin' => 1],
+            'driver' => 'native',
+            'device' => 1,
+            'light' => true,   // off unless turned on
+            'gpio1' => ['enabled' => true, 'driver' => 'native', 'device' => 0, 'pin' => 20],
+            'xshut' => ['enabled' => true, 'driver' => 'native', 'device' => 0, 'pin' => 21],
         ],
     ],
 ];
 ```
 
 ```php
-$tof = app('circuit')->conjure('vl6180x');   // connected, reset and booted
+$tof = app('circuit')->conjure('vl6180x');   // connected, reset, identified
 
-echo $tof->readRange();   // 42 (millimetres)
+$reading = $tof->measure();
+$reading->range->millimetres;   // 31
+$reading->light->lux;           // 126.7
 ```
 
-Booting checks the model ID (`0xB4`) and writes the sensor's settings, in about 185 ms on an FT232H with XSHUT wired. Each `readRange()` takes one single-shot measurement, 30–80 ms on an FT232H.
+Light is off in the published config, so the sensor ranges at its fastest; `'light' => true` turns it on. Some boards sold as a VL6180X carry ST's range-only VL6180: it answers with the same ID and ranges the same, and its light reads 0 lux.
 
-## Connecting
+## Measuring
 
-`conjure('vl6180x')` reads `circuits.vl6180x`, picks `default_config`, and calls the sensor's `i2c()` factory with that entry's keys. You can call the factory directly too:
+`measure()` takes one measurement of each thing enabled and waits for it: about 30 ms for range alone, about 80 ms with light on too.
+
+- **Range** is `null` in `$reading->range->millimetres` when the sensor found no distance, and `$reading->range->error` says why. With nothing in reach, about 200 mm, that is `RAW_RANGING_ALGO_OVERFLOW` or another error, never a made-up number.
+- **Light** has `lux`, the raw `counts`, and `saturated` when it was brighter than the gain and integration time can count.
+
+`$reading->range` or `$reading->light` is `null` when that one is turned off.
+
+## Measuring continuously
+
+`start()` has the sensor measure on its own every `period_ms`, and `stop()` ends it at once. Each result comes through `$tof->interrupts()`:
 
 ```php
-use DeptOfScrapyardRobotics\Sensors\VL6180X\VL6180X;
+use DeptOfScrapyardRobotics\Sensors\VL6180X\Enums\VL6180XInterruptFunction;
+use DeptOfScrapyardRobotics\Sensors\VL6180X\VL6180XInterruptEvent;
 
-$tof = VL6180X::i2c('usb', 'ft232h');
+$tof->interrupts()->on(VL6180XInterruptFunction::RANGE, function (VL6180XInterruptEvent $event): void {
+    $event->reading->range->millimetres;
+});
 
-$tof = VL6180X::i2c(
-    'native', 1,
-    gpio1: ['enabled' => true, 'driver' => 'native', 'device' => 0, 'pin' => 17],
-    xshut: ['enabled' => true, 'driver' => 'native', 'device' => 0, 'pin' => 27],
-);
+$tof->start();
+
+$tof->interrupts()->poll();        // checks once, never waits
+$tof->interrupts()->wait(1_000);   // blocks for up to a second
 ```
 
-A bus or pin device that isn't connected yet is connected by the factory. One your app already connected is shared as it is. GPIO1 and XSHUT are opened after the bus, so on an FT232H they ride the same USB context as its I2C engine. Pass `boot_now: false` to build without booting.
+There are three functions: `RANGE`, `LIGHT`, and `FAULT` for a laser safety or clock fault inside the chip. An event's reading holds the result it is about.
 
-| Pin | Direction | Use |
-|---|---|---|
-| GPIO1 | input | the sensor pulls it when a measurement is ready |
-| XSHUT | output | shutdown; boot pulses it to reset the sensor |
+`measure()` works while the sensor runs too. It stops it, measures, and starts it again.
 
-The address is fixed at `0x29` (`VL6180XI2CAddress::DEFAULT`). Registers are 16-bit, sent high byte first.
-
-Leave the GPIO1 input's `active_low` argument at its default. The sensor's own polarity lives in its configuration, so the driver expects the raw line level.
-
-### XSHUT
-
-With XSHUT wired, boot drives it low for 2 ms, then high for 2 ms, so the sensor starts from reset every time. Without it, boot starts from whatever state the sensor is in.
-
-ST requires a set of private register values after every reset. Boot writes them only when the sensor reports it is fresh out of reset, then clears that flag, so a second boot on the same power cycle without XSHUT skips them.
-
-### Building the transport yourself
+### On an event loop
 
 ```php
-use DeptOfScrapyardRobotics\Sensors\VL6180X\Transports\VL6180XI2CTransport;
-
-$slave = app('gpio.i2c')->driver('usb')->connectTo('ft232h')->register()->device('ft232h', 0x29);
-$pins = app('gpio.digital')->driver('usb');
-
-$tof = new VL6180X(new VL6180XI2CTransport($slave, $pins->input('ft232h', 1), $pins->output('ft232h', 0)), boot_now: true);
+$tof->interrupts('door')->attach($loop);
+$tof->start();
 ```
 
-## Measuring distance
+Each result is mailed as a `VL6180XInterruptEvent` named `door.range` or `door.light`; handlers still run. A GPIO1 pin on a Linux GPIO line wakes the loop by itself. A pin that cannot, such as one on an FT232H, or no pin at all, is checked by a timer every 10 ms; `attach()` takes another interval as its second argument.
+
+### Only what leaves a window
+
+Give the sensor a window and it interrupts only for results outside it:
 
 ```php
-$mm = $tof->readRange();          // wait up to 1000 ms
-$mm = $tof->readRange(200);       // wait up to 200 ms
-$mm = $tof->range;                // same as readRange()
+$tof->watchRange(100, 255);   // something nearer than 100 mm
+$tof->watchRange(0, 120);     // something farther than 120 mm, or nothing there
+$tof->watchLight(10, 500);    // darker than 10 lux or brighter than 500
 ```
 
-`readRange()` starts a measurement, waits for it, reads the result and clears the interrupt. If nothing is ready in time, it throws.
+The sensor reads 255 when nothing is in reach, which is why an empty view is above `(0, 120)`. `unwatch()` goes back to every result, for both or only the one you name.
 
-How it waits depends on GPIO1:
-
-- **GPIO1 wired and set up for ranging.** The driver blocks on the pin's edge, then confirms the result with one status read. While the pin is idle, a readiness check costs no bus traffic.
-- **Otherwise.** The driver reads the status register every millisecond.
-
-GPIO1 counts as set up for ranging when `gpio1_mode` makes it an interrupt output and `interrupt_config` raises it on a new range sample. Both are true after boot. Change either one and the driver falls back to polling on its own; `interruptLine()` returns the pin while the edge path is in use and `null` otherwise.
-
-The same steps are available one at a time, for code that shouldn't block:
+While a result stays outside its window the sensor interrupts every period. To hear once when something arrives and once when it leaves, move the window in the handler:
 
 ```php
-$tof->startMeasurement();
+$tof->watchRange(100, 255);
 
-while (! $tof->statusReady()) {
-    // other work
-}
-
-$mm = $tof->readRangeValue();
-$tof->clearInterrupt();
+$tof->interrupts()->on(VL6180XInterruptFunction::RANGE, fn (VL6180XInterruptEvent $event) => ($event->reading->range->millimetres ?? 255) < 100
+    ? $tof->watchRange(0, 120)       // arrived: wait for it to leave
+    : $tof->watchRange(100, 255));   // left: wait for the next
 ```
-
-`statusWait($timeout_ms)` blocks the same way `readRange()` does and returns `false` on timeout.
-
-### Result status
-
-```php
-use DeptOfScrapyardRobotics\Sensors\VL6180X\Enums\VL6180XRangeError;
-
-$status = $tof->range_status;
-$status->error;          // VL6180XRangeError::NONE, ::MAX_SIGNAL_TO_NOISE_RATIO, …
-$status->device_ready;   // bool
-
-$tof->interrupt_status->rangeReady();   // bool
-```
-
-Check `error` before trusting a range. When it isn't `NONE`, the value that came with it isn't a valid distance: past the sensor's reach it reads 255 with `RAW_RANGING_ALGO_OVERFLOW`.
-
-## Configuration object
-
-`VL6180XConfiguration` holds the values boot writes. Every argument is optional, and the defaults are ST's recommended settings.
-
-| Argument | Default | Meaning |
-|---|---|---|
-| `gpio1_mode` | `new VL6180XGPIO1Mode` | interrupt output, active low (`0x10`) |
-| `averaging_sample_period` | `0x30` | readout averaging period |
-| `als_gain` | `VL6180XALSGain::GAIN_1` | ambient light gain |
-| `vhv_repeat_rate` | `0xFF` | range measurements between automatic temperature recalibrations; `0` turns it off |
-| `als_integration_period` | `0x63` | ambient light integration, in ms minus one (100 ms) |
-| `range_intermeasurement_period` | `0x09` | continuous ranging period, (count + 1) × 10 ms |
-| `als_intermeasurement_period` | `0x31` | continuous ambient light period, (count + 1) × 10 ms |
-| `interrupt_config` | `new VL6180XInterruptConfig` | new-sample-ready for ranging and ambient light (`0x24`) |
-
-```php
-use DeptOfScrapyardRobotics\Sensors\VL6180X\Breakouts\VL6180XGPIO1Mode;
-use DeptOfScrapyardRobotics\Sensors\VL6180X\VL6180XConfiguration;
-
-$tof = new VL6180X(
-    new VL6180XI2CTransport($slave, $gpio1),
-    new VL6180XConfiguration(gpio1_mode: new VL6180XGPIO1Mode(active_high: true)),
-    boot_now: true,
-);
-```
-
-Boot also runs one temperature calibration.
 
 ## Settings
 
-Every setting reads from the sensor and writes to it straight away:
+Each is a key of the config, and a parameter of `VL6180XSettings` for `configure()`:
+
+| Key | Default | |
+|---|---|---|
+| `range`, `light` | `true`, `false` | what is measured; `new VL6180XSettings` has both on |
+| `period_ms` | `100` | how often `start()` measures, 10 to 2550 |
+| `convergence_ms` | `30` | the longest a range looks for its target, 1 to 63 |
+| `averaging` | `48` | range readout averaging, 0 to 255: more is less noise and more time |
+| `vhv_repeat_rate` | `255` | ranges between temperature recalibrations; 0 turns them off |
+| `gain` | `1` | light gain: 1, 1.25, 1.67, 2.5, 5, 10, 20 or 40 |
+| `integration_ms` | `50` | how long light is gathered, 1 to 464; ST recommends 50 to 100 against lamp flicker |
+| `lux_per_count` | `0.32` | with no glass over the sensor; recalibrate it behind glass |
 
 ```php
-use DeptOfScrapyardRobotics\Sensors\VL6180X\Breakouts\VL6180XInterruptConfig;
-use DeptOfScrapyardRobotics\Sensors\VL6180X\Enums\VL6180XALSGain;
-use DeptOfScrapyardRobotics\Sensors\VL6180X\Enums\VL6180XInterruptMode;
-
-$tof->als_gain = VL6180XALSGain::GAIN_10;
-$tof->als_integration_period = 199;               // 200 ms
-$tof->range_intermeasurement_period = 4;          // 50 ms
-$tof->interrupt_config = new VL6180XInterruptConfig(range: VL6180XInterruptMode::OUT_OF_WINDOW);
-
-$tof->recalibrate();                              // one temperature calibration now
+$tof->configure(new VL6180XSettings(light: false, period_ms: 40));   // range alone, 25 times a second
 ```
 
-Reads and writes both update the configuration, so `$tof->config()->get('als_gain')` always holds the last value seen.
+The period has to be long enough for what is measured in it. One that is not is refused, and the message names the shortest that works.
 
-| Property | Read | Write | Type |
-|---|---|---|---|
-| `device_id` | yes | | `int`, `0xB4` |
-| `fresh_out_of_reset` | yes | yes | `bool` |
-| `gpio1_mode` | yes | yes | `VL6180XGPIO1Mode` |
-| `interrupt_config` | yes | yes | `VL6180XInterruptConfig` |
-| `averaging_sample_period` | yes | yes | `int` 0–255 |
-| `als_gain` | yes | yes | `VL6180XALSGain` |
-| `vhv_repeat_rate` | yes | yes | `int` 0–255 |
-| `als_integration_period` | yes | yes | `int` 0–463 |
-| `range_intermeasurement_period` | yes | yes | `int` 0–254 |
-| `als_intermeasurement_period` | yes | yes | `int` 0–254 |
-| `interrupt_status` | yes | | `VL6180XInterruptStatus` |
-| `range_status` | yes | | `VL6180XRangeStatus` |
-| `range` | yes | | `int` mm |
+## Pins
 
-Each property has a matching method, such as `getALSGain()` and `setALSGain()`.
+| Pin | Direction | Use |
+|---|---|---|
+| GPIO1 | input | the sensor pulls it low when it has a result; the input asks for a pull-up |
+| XSHUT | output | boot pulses it low to reset the sensor |
+
+Without XSHUT, boot stops whatever an earlier program left the sensor doing and takes it from there. `close()` stops the sensor and releases both pins; the bus stays open for its other devices.
 
 ## Errors
 
-Failures throw `VL6180XException`, which descends from `GeneralPurposeIO\Contracts\IntegratedCircuits\CircuitException`:
+Everything throws `VL6180XException`, which descends from `GeneralPurposeIO\Contracts\IntegratedCircuits\CircuitException`:
 
-- The sensor answers a model ID other than `0xB4`.
-- The bus refuses a read, or returns fewer bytes than asked for.
-- The protocol driver hands back no bus or pin (`notConnected`).
-- A measurement isn't ready before the timeout.
-- A setting is out of range.
-- Your code reads or writes a property or configuration key that doesn't exist.
+- a read or write the sensor does not answer: check its power, wiring and address
+- another chip at the address: the model ID is not `0xB4`
+- a measurement that does not finish, or a start or stop the sensor does not act on
+- measuring before `boot()`
+- a setting or window the sensor does not have
 
-## Closing
+## Upgrading from 0.10
 
-```php
-$tof->close();
-```
-
-`close()` releases GPIO1 and XSHUT. The I2C connection belongs to the protocol driver and stays open for other devices on the bus.
-
-## Configuration file
-
-`config/circuits/vl6180x.php`:
-
-| Key | Default | Meaning |
-|---|---|---|
-| `default_config` | `'i2c'` | which entry under `configs` `conjure()` uses |
-| `configs.i2c.driver` | `'none'` | I2C adapter: `usb` or `native` |
-| `configs.i2c.device` | `''` | `ft232h`, or a bus number |
-| `configs.i2c.slave` | `0x29` | sensor address |
-| `configs.i2c.gpio1` | disabled, pin 0 | `enabled`, `driver`, `device` and `pin` for GPIO1 |
-| `configs.i2c.xshut` | disabled, pin 1 | the same keys for XSHUT |
-| `configs.i2c.boot_now` | `true` | boot during `conjure()` |
-
-## Upgrading from 0.8
-
-| 0.8 | 0.10 |
+| 0.10 | 0.12 |
 |---|---|
-| `scrapyard-io/framework` 0.8 components | the 0.10 components |
-| `I2C::driver(...)`, `DigitalIO::driver(...)` | `app('circuit')->conjure('vl6180x')`, `VL6180X::i2c()`, or `app('gpio.i2c')->driver(...)` |
-| the package merged config but never read it | `conjure()` builds the sensor from it |
+| `readRange()`, `$tof->range` | `measure()->range->millimetres`, `null` when there is no distance |
+| `startMeasurement()`, `statusReady()`, `statusWait()`, `readRangeValue()`, `clearInterrupt()` | `start()` and `interrupts()->poll()` or `->wait()` |
+| `$tof->range_status->error` | `measure()->range->error` |
+| `VL6180XConfiguration` and the `$tof->als_gain = ...` properties | `VL6180XSettings` and `configure()`, in milliseconds |
+| `VL6180XALSGain::GAIN_10` | `VL6180XLightGain::X10` |
+| `VL6180XInterruptConfig(range: OUT_OF_WINDOW)` | `watchRange($low, $high)` |
+| `Transports\VL6180XI2CTransport` | `VL6180XTransport` |
+| `microscrap/scrapyard-usb`, driver `usb` | `microscrap/scrapyard-ftdi`, driver `ftdi` |
+
+GPIO1 is always active low now, so there is no polarity to set.
 
 ## Testing
 
@@ -268,11 +178,11 @@ composer install
 vendor/bin/pest
 ```
 
-The suite runs against recording fakes of the I2C bus and both pins, so it needs no hardware. The boot sequence is checked byte for byte against ST's application note values. The sensor was also exercised on an FT232H for this release, with XSHUT and GPIO1 wired: it booted in about 185 ms and tracked a hand between 35 and 172 mm, waiting on GPIO1 for each reading.
+The suite runs against a fake chip that answers as the one on our bench does, so it needs no hardware.
 
 ## Security
 
-The driver reads and writes registers on hardware the PHP process can open. See [SECURITY.md](SECURITY.md) for the support policy and how to report a vulnerability.
+See [SECURITY.md](SECURITY.md) for the support policy and how to report a vulnerability.
 
 ## License
 

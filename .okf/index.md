@@ -4,19 +4,22 @@ okf_version: "0.2"
 
 # dept-of-scrapyard-robotics/vl6180x
 
-VL6180X time-of-flight range sensor driver for `scrapyard-io/framework` 0.10. Conjured from config. I2C, 16-bit registers, ST boot settings, single-shot ranging in mm, GPIO1 edge wait or status polling, optional XSHUT.
+VL6180X time-of-flight range and ambient light driver for `scrapyard-io/framework` 0.12. I2C, conjured from config, single shots or continuous, interrupts from GPIO1 by poll, wait or event loop.
 
 Read this index first, open only concepts task needs. Every concept `status: draft` until human verifies.
 
 # Concepts
 
-* [overview.md](/overview.md) - package identity, requires, classes, boot, errors
-* [connecting.md](/connecting.md) - I2C transport, GPIO1 + XSHUT pins, usb / native adapters, wiring from config
-* [ranging.md](/ranging.md) - readRange(), step helpers, GPIO1 vs polling wait path, result status
-* [settings.md](/settings.md) - VL6180XConfiguration, getters/setters, property table, breakouts
-* [configuration.md](/configuration.md) - circuits.vl6180x keys, publish tag
+* [Package](overview.md) - identity, requires, classes, boot, errors.
+* [Measuring](measuring.md) - single shots, continuous and interleaved mode, how the chip starts and stops, limits, lux, live reference.
+* [Interrupts](interrupts.md) - $tof->interrupts(): handlers, poll(), wait(), windows, GPIO1, the event loop and its mail, live reference.
+* [Wiring config](wiring-config.md) - circuits.vl6180x keys, GPIO1 and XSHUT, the i2c() factory, provider merge, publish tag.
 
+# Runbooks
+
+* [Testing](runbooks/testing.md) - the suite from Packagist on PHP 8.4, 8.5 and 8.6, and the CI workflow.
+* [Hardware smoke](runbooks/hardware-smoke.md) - the chip and its pins on fnk, through sketches in a bench app.
 
 # Log
 
-* [log.md](/log.md)
+* [log.md](log.md)

@@ -1,21 +1,18 @@
 ---
-type: Package
-title: dept-of-scrapyard-robotics/vl6180x
-description: VL6180X time-of-flight driver for scrapyard-io/framework 0.10 — identity, requires, classes, conjure, boot, errors.
-resource: composer.json
-tags: [vl6180x, tof, range, i2c, package]
+type: Module
+title: Package
+description: VL6180X range and light driver for scrapyard-io/framework 0.12 — identity, requires, classes, boot, errors.
+resource: src/
+tags: [overview, sensor, i2c, vl6180x]
 status: draft
-generated: { by: claude-opus/5.5, at: 2026-10-05T01:30:00Z }
+generated: { by: claude-opus/5.6, at: 2026-12-22T16:00:00Z }
 sources:
-  - id: composer
-    resource: composer.json
-    title: Package manifest
-  - id: chip
+  - id: base
     resource: src/VL6180X.php
     title: VL6180X
-  - id: bootstrap
-    resource: src/Concerns/VL6180XBootstrap.php
-    title: VL6180XBootstrap
+  - id: settings
+    resource: src/VL6180XSettings.php
+    title: VL6180XSettings
   - id: exception
     resource: src/VL6180XException.php
     title: VL6180XException
@@ -23,34 +20,38 @@ sources:
 
 # Identity
 
-`dept-of-scrapyard-robotics/vl6180x` 0.10.0, alias `dev-main` → `0.10.x-dev`, namespace `DeptOfScrapyardRobotics\Sensors\VL6180X\`.[^composer] Requires split components only: `gpio/contracts`, `gpio/integrated-circuits`, `venusian-voyager/nuts-and-bolts`, `venusian-voyager/vessel` (`ControlPanel`). Catalog slug `vl6180x`. No waveforms; distance = `int` mm.
+`dept-of-scrapyard-robotics/vl6180x` 0.12.0, namespace `DeptOfScrapyardRobotics\Sensors\VL6180X\`, catalog slug `vl6180x`. Requires `gpio/contracts`, `gpio/integrated-circuits`, `gpio/nuts-and-bolts` ^0.12.0 and `venusian-voyager/contracts`, `venusian-voyager/nuts-and-bolts`, `venusian-voyager/vessel` ^0.12.0. `gpio/digital` (the pins) and `venusian-voyager/io-pools` (the loop) are suggested.
 
 # Classes
 
 | Class | Role |
 |---|---|
-| `VL6180X` | `Bootable` + `Sensor`; `transport()`, `config()`, `close()`[^chip] |
-| `VL6180XConfiguration` | boot values + last value read/written |
-| `Transports\VL6180XI2CTransport` | 16-bit register I/O, GPIO1 + XSHUT pins |
-| `Concerns\VL6180XAPI` | getters, setters, ranging |
-| `Concerns\VL6180XBootstrap` | `__get` / `__set`, `_boot` |
-| `Breakouts\*` | `GPIO1Mode`, `InterruptConfig`, `InterruptStatus`, `RangeStatus` |
-| `Providers\VL6180XServiceProvider` | config merge + publish |
+| `VL6180X` | `Bootable` + `Sensor`: `measure()`, `start()`, `stop()`, `running()`, `results()`, `configure()`, `watchRange()`, `watchLight()`, `unwatch()`, `rangeWindow()`, `lightWindow()`, `watched()`, `clearInterrupts()`, `interrupts()`[^base] |
+| `VL6180XInterrupts` | the dispatcher: `on()`, `off()`, `poll()`, `wait()`, `attach()`, `detach()`; see [interrupts](/interrupts.md) |
+| `VL6180XInterruptEvent` | one interrupt that fired, a `NamedSignal` with its result |
+| `VL6180XSettings` | everything the chip is told, checked, and the times it works out to[^settings] |
+| `VL6180XReading` | `range`, `light`, each null when not enabled, and the interrupt flags read with them |
+| `VL6180XRange`, `VL6180XLight` | one result: millimetres or null and an error; counts, lux, saturated and an error |
+| `Breakouts\*` | GPIO1 mode, interrupt config and status, range and light status |
+| `VL6180XTransport` | register reads and writes as checked transactions; `interruptPin()`, `shutdownPin()`, `reset()` |
 
 # Boot
 
-`conjure('vl6180x')` / `VL6180X::i2c(...)`, or `new VL6180X($transport, $config, boot_now: true)` / `boot()`; runs once.[^bootstrap]
+1. XSHUT low, then high, and 2 ms for the MCU, when it is wired.
+2. The model ID must be `0xB4`.
+3. Fresh out of reset: ST's 30 private registers (AN4545), then the flag is cleared. Otherwise the chip is stopped, whatever an earlier program left it doing.
+4. The settings, with one temperature recalibration, which the chip takes only while stopped.
 
-1. XSHUT low 2 ms → high 2 ms, when wired.
-2. Model ID `0x000` must read `0xB4`.
-3. `SYSTEM__FRESH_OUT_OF_RESET` = 1 → 30 private ST AN4545 writes, then flag ← 0. A later boot on the same power cycle skips them, as intended; with XSHUT wired every boot resets the chip, so the flag reads 1 and the full sequence runs. Setting `fresh_out_of_reset = true` by hand makes the next boot rewrite them.
-4. Public settings from configuration: GPIO1 mode, averaging, ALS gain, VHV repeat, ALS integration, VHV recalibrate, range period, ALS period, interrupt config.
+13 ms on fnk with XSHUT wired.
 
 # Errors
 
-`VL6180XException` → `CircuitException` → `GPIOLevelException`.[^exception] Wrong model ID, refused/short read, measurement timeout, setting out of range, no bus or pin from the driver (`notConnected`), unknown property or configuration key. Bench, FT232H with XSHUT and GPIO1: boot 181–191 ms, model `0xB4`.
+`VL6180XException` (→ `CircuitException`)[^exception]: `notConnected`, `refused`, `busCannotSend`, `wrongChip`, `notBooted`, `noResult`, `notStarted`, `stillMeasuring`, `nothingEnabled`, `notMeasuring`, `unsupported`, `periodTooShort`, `windowOutOfRange`.
 
-[^composer]: Package manifest
-[^chip]: VL6180X
-[^bootstrap]: VL6180XBootstrap
+# Related
+
+* [measuring](/measuring.md) · [interrupts](/interrupts.md) · [wiring config](/wiring-config.md)
+
+[^base]: VL6180X
+[^settings]: VL6180XSettings
 [^exception]: VL6180XException

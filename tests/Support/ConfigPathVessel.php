@@ -13,7 +13,7 @@ final class ConfigPathVessel extends ControlPanel implements FrameworkCore
 
     public function version(): string
     {
-        return '0.10.0';
+        return '0.12.0';
     }
 
     public function basePath(string $path = ''): string
@@ -59,6 +59,20 @@ final class ConfigPathVessel extends ControlPanel implements FrameworkCore
         return true;
     }
 
+    public function isRocketRunning(): bool
+    {
+        return false;
+    }
+
+    public function markRocketRunning(): void {}
+
+    public function isApplicationRunning(): bool
+    {
+        return false;
+    }
+
+    public function markApplicationRunning(): void {}
+
     public function registerConfiguredProviders(): void {}
 
     public function bootstrapWith(array $bootstrappers): void {}
@@ -74,4 +88,87 @@ final class ConfigPathVessel extends ControlPanel implements FrameworkCore
     {
         return $environments === [] ? 'testing' : in_array('testing', array_merge(...array_map(fn (string|array $e): array => (array) $e, $environments)), true);
     }
+
+    public function getNamespace(): string
+    {
+        return 'App\\';
+    }
+
+    public function path(string $path = ''): string
+    {
+        return $this->basePath('app'.($path === '' ? '' : '/'.$path));
+    }
+
+    public function bootstrapPath(string $path = ''): string
+    {
+        return $this->basePath('bootstrap'.($path === '' ? '' : '/'.$path));
+    }
+
+    public function environmentPath(): string
+    {
+        return $this->basePath();
+    }
+
+    public function environmentFile(): string
+    {
+        return '.env';
+    }
+
+    public function environmentFilePath(): string
+    {
+        return $this->environmentPath().'/'.$this->environmentFile();
+    }
+
+    public function loadEnvironmentFrom(string $file): static
+    {
+        return $this;
+    }
+
+    public function detectEnvironment(callable $callback): string
+    {
+        return 'testing';
+    }
+
+    public function resolveEnvironmentUsing(?callable $callback): void {}
+
+    public function getCachedConfigPath(): string
+    {
+        return $this->bootstrapPath('cache/config.php');
+    }
+
+    public function getCachedSignalsPath(): string
+    {
+        return $this->bootstrapPath('cache/signals.php');
+    }
+
+    public function configurationIsCached(): ?bool
+    {
+        return false;
+    }
+
+    public function signalsAreCached(): bool
+    {
+        return false;
+    }
+
+    public function shouldMergeFrameworkConfiguration(): bool
+    {
+        return true;
+    }
+
+    public function getBootstrapProvidersPath(): string
+    {
+        return $this->bootstrapPath('providers.php');
+    }
+
+    public function getProviders(string|ServiceProvider $provider): array
+    {
+        return [];
+    }
+
+    public function addDeferredServices(array $services): void {}
+
+    public function loadDeferredProviders(): void {}
+
+    public function terminate(): void {}
 }

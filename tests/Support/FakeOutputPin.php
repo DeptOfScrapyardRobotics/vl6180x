@@ -2,35 +2,29 @@
 
 namespace DeptOfScrapyardRobotics\Sensors\VL6180X\Tests\Support;
 
+use Closure;
 use GeneralPurposeIO\Digital\DigitalOutputTransport;
 
+/** XSHUT, which tells the chip each level it is given. */
 final class FakeOutputPin extends DigitalOutputTransport
 {
     public bool $state = false;
 
-    /** @var list<bool> */
-    public array $levels = [];
+    /** @var (Closure(bool): void)|null */
+    public ?Closure $wired = null;
 
-    public bool $closed = false;
-
-    public function read(): bool { return $this->state; }
+    public function read(): bool
+    {
+        return $this->state;
+    }
 
     public function write(bool $state): bool
     {
-        $this->levels[] = $state;
+        $this->state = $state;
+        $this->wired?->__invoke($state);
 
-        return $this->state = $state;
+        return $state;
     }
 
-    public function close(): void { $this->closed = true; }
-
-    public function handle(): string
-    {
-        return 'fake';
-    }
-
-    protected function release(): void
-    {
-        $this->closed = true;
-    }
+    protected function release(): void {}
 }

@@ -2,8 +2,8 @@
 
 namespace DeptOfScrapyardRobotics\Sensors\VL6180X\Enums;
 
-/** 16-bit register indexes, sent high byte first. */
-enum VL6180XOpCode: int
+/** 16-bit register indexes, sent high byte first. Reads and writes step on from the one named. */
+enum VL6180XRegister: int
 {
     case MODEL_ID = 0x000;
 
@@ -11,19 +11,29 @@ enum VL6180XOpCode: int
     case SYSTEM_INTERRUPT_CONFIG_GPIO = 0x014;
     case SYSTEM_INTERRUPT_CLEAR = 0x015;
     case SYSTEM_FRESH_OUT_OF_RESET = 0x016;
+    case SYSTEM_GROUPED_PARAMETER_HOLD = 0x017;
 
     case SYSRANGE_START = 0x018;
+    case SYSRANGE_THRESH_HIGH = 0x019;
+    case SYSRANGE_THRESH_LOW = 0x01A;
     case SYSRANGE_INTERMEASUREMENT_PERIOD = 0x01B;
+    case SYSRANGE_MAX_CONVERGENCE_TIME = 0x01C;
     case SYSRANGE_VHV_RECALIBRATE = 0x02E;
     case SYSRANGE_VHV_REPEAT_RATE = 0x031;
 
+    case SYSALS_START = 0x038;
+    case SYSALS_THRESH_HIGH = 0x03A;
+    case SYSALS_THRESH_LOW = 0x03C;
     case SYSALS_INTERMEASUREMENT_PERIOD = 0x03E;
     case SYSALS_ANALOGUE_GAIN = 0x03F;
     case SYSALS_INTEGRATION_PERIOD = 0x040;
 
     case RESULT_RANGE_STATUS = 0x04D;
+    case RESULT_ALS_STATUS = 0x04E;
     case RESULT_INTERRUPT_STATUS_GPIO = 0x04F;
+    case RESULT_ALS_VAL = 0x050;
     case RESULT_RANGE_VAL = 0x062;
 
     case READOUT_AVERAGING_SAMPLE_PERIOD = 0x10A;
+    case INTERLEAVED_MODE_ENABLE = 0x2A3;
 }

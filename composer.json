@@ -1,13 +1,14 @@
 {
     "name": "dept-of-scrapyard-robotics/vl6180x",
-    "description": "Drive VL6180X time-of-flight range sensors over I2C with the ScrapyardIO GPIO framework.",
+    "description": "Read the VL6180X time-of-flight range and ambient light sensor over I2C with scrapyard-io: millimetres and lux, once or continuously, and interrupts on its GPIO1 pin by poll, wait or event loop.",
     "type": "library",
-    "version": "0.10.0",
+    "version": "0.12.0",
     "keywords": [
         "vl6180x",
         "time-of-flight",
         "tof",
         "range",
+        "ambient-light",
         "i2c",
         "scrapyard-io"
     ],
@@ -20,23 +21,27 @@
         }
     ],
     "require": {
-        "php": "^8.4|^8.5|^8.6",
-        "gpio/contracts": "^0.10.0",
-        "gpio/integrated-circuits": "^0.10.0",
-        "venusian-voyager/nuts-and-bolts": "^0.10.0",
-        "venusian-voyager/vessel": "^0.10.0"
+        "php": "~8.4.27||^8.5.12",
+        "gpio/contracts": "^0.12.0",
+        "gpio/integrated-circuits": "^0.12.0",
+        "gpio/nuts-and-bolts": "^0.12.0",
+        "venusian-voyager/contracts": "^0.12.0",
+        "venusian-voyager/nuts-and-bolts": "^0.12.0",
+        "venusian-voyager/vessel": "^0.12.0"
     },
     "require-dev": {
-        "gpio/digital": "^0.10.0",
-        "gpio/i2c": "^0.10.0",
-        "pestphp/pest": "^4",
-        "venusian-voyager/config": "^0.10.0"
+        "gpio/digital": "^0.12.0",
+        "gpio/i2c": "^0.12.0",
+        "pestphp/pest": "^5",
+        "venusian-voyager/config": "^0.12.0",
+        "venusian-voyager/io-pools": "^0.12.0"
     },
     "suggest": {
-        "gpio/digital": "^0.10.0 - GPIO1 interrupt and XSHUT pins",
-        "gpio/i2c": "^0.10.0 - I2C connections for VL6180XI2CTransport",
-        "microscrap/scrapyard-linux": "^0.10.0 - native i2c-dev and libgpiod drivers",
-        "microscrap/scrapyard-usb": "^0.10.0 - MPSSE I2C and pins over FTDI"
+        "gpio/digital": "^0.12.0 - the GPIO1 interrupt and XSHUT reset pins",
+        "gpio/i2c": "^0.12.0 - I2C connections for VL6180XTransport",
+        "microscrap/scrapyard-ftdi": "^0.12.0 - the ftdi driver: I2C and pins on an FT232H and its kin",
+        "microscrap/scrapyard-linux": "^0.12.0 - the native driver: i2c-dev and GPIO lines on Linux",
+        "venusian-voyager/io-pools": "^0.12.0 - the event loop interrupts()->attach() puts the dispatcher on"
     },
     "autoload": {
         "psr-4": {
@@ -50,7 +55,7 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "0.10.x-dev"
+            "dev-main": "0.12.x-dev"
         },
         "venusian": {
             "providers": [

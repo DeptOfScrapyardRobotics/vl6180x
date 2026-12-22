@@ -5,17 +5,14 @@ namespace DeptOfScrapyardRobotics\Sensors\VL6180X\Tests\Support;
 use GeneralPurposeIO\I2C\I2CConnectionDriver;
 use GeneralPurposeIO\I2C\I2CConnectionFactory;
 
-/** Hands out FakeI2CTransports answering from one script, and keeps each one, keyed device:address. */
+/** Hands out FakeVL6180Xs and keeps each one, keyed device:address. */
 final class FakeI2CConnectionDriver extends I2CConnectionDriver
 {
     /** @var list<string|int> every bus connectTo() opened */
     public array $opened = [];
 
-    /** @var array<string, FakeI2CTransport> */
+    /** @var array<string, FakeVL6180X> */
     public array $slaves = [];
-
-    /** @var list<list<int>|false> replies every slave handed out from now on starts with */
-    public array $replies = [];
 
     protected function newConnection(int|string $device): I2CConnectionFactory
     {
@@ -24,12 +21,9 @@ final class FakeI2CConnectionDriver extends I2CConnectionDriver
         return new FakeI2CConnectionFactory($device, $this);
     }
 
-    protected function getTransport(string|int $device, int $slave_address): FakeI2CTransport
+    protected function getTransport(string|int $device, int $slave_address): FakeVL6180X
     {
-        $transport = new FakeI2CTransport($slave_address);
-        $transport->replies = $this->replies;
-
-        return $this->slaves["{$device}:{$slave_address}"] = $transport;
+        return $this->slaves["{$device}:{$slave_address}"] = new FakeVL6180X($slave_address);
     }
 
     protected function closeConnection(mixed $handle): void {}
